@@ -1,0 +1,250 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage{fontspec}
+\usepackage{polyglossia}
+\setdefaultlanguage{russian}
+\setotherlanguage{english}
+\setmainfont{cmunrm.otf}[
+  BoldFont=cmunbx.otf,
+  ItalicFont=cmunti.otf,
+  BoldItalicFont=cmunbi.otf
+]
+\setsansfont{cmunss.otf}[
+  BoldFont=cmunsx.otf,
+  ItalicFont=cmunsi.otf,
+  BoldItalicFont=cmunso.otf
+]
+\setmonofont{cmuntt.otf}[
+  BoldFont=cmuntb.otf,
+  ItalicFont=cmuntx.otf,
+  BoldItalicFont=cmuntx.otf
+]
+
+\usepackage{geometry}
+\geometry{left=2.2cm,right=2.2cm,top=2.2cm,bottom=2.2cm}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{float}
+\usepackage[font=small,labelfont=bf]{caption}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage{microtype}
+\usepackage[hidelinks]{hyperref}
+
+\graphicspath{{figures/}}
+\hypersetup{
+  colorlinks=true,
+  linkcolor=blue!50!black,
+  urlcolor=blue!60!black,
+  citecolor=blue!50!black
+}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.45em}
+\setlength{\emergencystretch}{3em}
+\setlist[itemize]{topsep=0.2em,itemsep=0.15em}
+\setlist[enumerate]{topsep=0.2em,itemsep=0.15em}
+\captionsetup{skip=6pt}
+
+\begin{document}
+
+\begin{center}
+  {\LARGE\bfseries Нахождение интервалов\\[0.35em] справедливых цен для ПФИ\par}
+  \vspace{0.6em}
+
+  {\Large Отчёт по проекту\par}
+  \vspace{0.8em}
+
+  {\large Киркича Андрей \quad Самойлов Георгий\par}
+  \vspace{0.4em}
+\end{center}
+
+\vspace{0.4em}
+\hrule
+\vspace{0.6em}
+
+\section*{Введение}
+
+В работе исследуется европейский call-опцион на Bitcoin, данные берутся с платформы Deribit.
+По рыночным mid-ценам группы
+ATM-опционов восстанавливается Implied Volatility (IV) из
+уравнения Блэка---Шоулза методом Брента. По распределению IV строятся
+квантили $q_{0.05}$ и $q_{0.95}$, которые затем переводятся обратно в
+интервал справедливой цены опциона.
+
+Расчёт выполнен на 30 снимках за 25 мая --- 2 июня 2024 года для
+экспирации 28 июня 2024 года. На рыночном holdout-тесте покрытие составило
+$88{,}3\%$ при средней относительной ширине интервала $5{,}28\%$. На OTC-сделках
+Deribit покрытие оказалось ниже, а результат сильно зависит от методики
+сопоставления сделки со снимком. Поэтому применять параметры метода, полученные из рыночных данных, для
+внебиржевых сделок нельзя. Оценка торговли ОТС требует дополнительных
+предположений.
+
+Ссылка на репозиторий с исходным кодом: 
+
+\url{https://github.com/andreykirkicha/Finance_BTC_FairPriceRange}
+
+\section{Постановка задачи}
+
+Объект исследования --- европейский call-опцион на Bitcoin, торгуемый на
+Deribit. Премия выражается в BTC, а страйк и форвардная цена --- в долларах
+США за BTC. Требуется:
+
+\begin{enumerate}
+  \item по рыночным ценам восстановить IV для группы похожих опционов;
+  \item оценить нижнюю и верхнюю границы распределения IV;
+  \item построить интервал справедливой цены для опциона, не участвовавшего
+        в оценке параметров;
+  \item проверить, попадает ли рыночная цена и цена OTC-сделки в полученный
+        интервал.
+\end{enumerate}
+
+\textbf{Гипотеза:} по квантилям IV, оценённой по модели Блэка-Шоулза для группы схожих опционов, можно оценить интервал справедливых цен.
+
+\section{Данные}
+
+Используется исторический SQL-дамп Deribit.
+После фильтрации оставлены BTC call-опционы
+с экспирацией 28 июня 2024 года, сроком 25---35 дней и денежностью
+$|\ln(K/F)| \leq 0{,}15$.
+
+\begin{table}[H]
+  \centering
+  \caption{Параметры пилотной выборки}
+  \begin{tabular}{lr}
+    \toprule
+    Показатель & Значение \\
+    \midrule
+    Экспирация & 28.06.2024, 08:00 UTC \\
+    Снимков & 30 \\
+    Уникальных контрактов & 12 \\
+    Holdout-контрактов & 2 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\section{Методика}
+
+\subsection{Цена обратного call-опциона}
+
+Для форварда $F$, страйка $K$ и срока $T$ (в годах) цена call-опциона в BTC
+задаётся формулой
+\begin{equation}
+  C^{BTC}(\sigma)
+  = \Phi(d_1) - \frac{K}{F}\Phi(d_2),
+\end{equation}
+где
+\begin{equation}
+  d_1 = \frac{\ln(F/K) + \frac12\sigma^2 T}{\sigma\sqrt{T}},
+  \qquad
+  d_2 = d_1 - \sigma\sqrt{T}.
+\end{equation}
+Здесь $\Phi$ --- функция стандартного нормального распределения.
+В качестве $F$ используется поле \texttt{underlying\_price} из той же строки
+дампа, отдельная процентная ставка не добавляется ($r=0$).
+
+\subsection{Восстановление IV}
+
+Для каждого контракта решается уравнение
+\begin{equation}
+  C^{BTC}(\sigma) = M,
+  \qquad
+  M = \frac{\text{bid}+\text{ask}}{2}.
+\end{equation}
+Корень находится методом Брента в интервале $\sigma \in [10^{-8}, 10]$
+с точностью $10^{-10}$ по волатильности. Готовая биржевая \texttt{mid\_IV}
+не подставляется в расчёт и используется только для диагностики.
+
+\subsection{Квантили и интервал цены}
+
+Для каждого снимка и экспирации по обучающей части выборки считаются
+$q_{0.05}$ и $q_{0.95}$ распределения IV. Для целевого контракта
+$j$ интервал цены имеет вид
+\begin{equation}
+  L_j = C^{BTC}_j(q_{0.05}),
+  \qquad
+  U_j = C^{BTC}_j(q_{0.95}).
+\end{equation}
+Полученный интервал $[L_j,U_j]$ является интервалом справедливой цены при выбранных границах IV.
+
+\section{Рыночный тест}
+
+Из каждой экспирации заранее исключаются 20\% контрактов (holdout).
+Квантили IV считаются только по остальным 80\%. В holdout вошли
+контракты со страйками 65\,000 и 75\,000; всего проверено 60 наблюдений.
+
+\begin{table}[H]
+  \centering
+  \caption{Результаты рыночного holdout-теста}
+  \begin{tabular}{lrrrr}
+    \toprule
+    Страйк & Внутри & Coverage, \% & Ширина, BTC & Ширина, \% \\
+    \midrule
+    $65\,000$ & 23/30 & 76{,}7 & 0{,}002274 & 2{,}50 \\
+    $75\,000$ & 30/30 & 100{,}0 & 0{,}002281 & 8{,}07 \\
+    \midrule
+    Среднее & 27/30 & 88{,}3 & 0{,}002278 & 5{,}28 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth,height=0.46\textheight,keepaspectratio]{market_intervals.png}
+  \caption{Рыночный тест: mid-цена и предсказанный интервал для holdout-контрактов.}
+\end{figure}
+
+Для страйка 75\,000 интервал заметно шире (около 8\% от mid), поэтому
+покрытие достигает 100\%. Для страйка 65\,000 интервал уже (около 2{,}5\%),
+и часть цен выходит за границы. Это соответствует эффекту Volatility Smile:
+при широкой ATM-полосе IV соседних страйков различается, а квантили
+описывают не только уровень волатильности, но и форму Volatility Smile.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.92\textwidth]{market_mean_interval_width.png}
+  \caption{Средняя относительная ширина интервала в рыночном тесте.}
+\end{figure}
+
+\section{OTC-тест}
+
+OTC-тест использует те же страйки 65\,000 и 75\,000 и 19 сделок.
+Для сделки берутся границы интервала, рассчитанные по соседним снимкам;
+в отчёте используется линейная интерполяция между
+предыдущим и следующим снимками. 
+
+\begin{table}[H]
+  \centering
+  \caption{Результаты OTC-теста}
+  \begin{tabular}{lrr}
+    \toprule
+    Страйк &  Внутри & Coverage, \%  \\
+    $65\,000$ & 2/4 & 50{,}0  \\
+    $75\,000$ & 11/15 & 73{,}3 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Среднее покрытие составило $61{,}7\%$ на OTC-сделках. 
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth,height=0.46\textheight,keepaspectratio]{otc_intervals.png}
+  \caption{OTC-тест: цена сделки и интервал, построенный по соседним снимкам.}
+\end{figure}
+
+\section{Вывод}
+
+На рыночных данных гипотеза подтверждается: квантили IV, восстановленной
+по формуле обратного call-опциона, дают интервал, в который попадает
+большая часть holdout-цен. Покрытие $88{,}3\%$ близко к номинальному
+уровню $90\%$, а средняя относительная ширина интервала составляет
+$5{,}28\%$.
+
+На OTC-сделках результат хуже: покрытие $61{,}7\%$. Можно сделать вывод о том,
+что вне биржи присутствуют другие факторы, меняющие ценообразование
+по сравнению с рыночными сделками. Применять параметры метода, полученные из рыночных данных, для
+внебиржевых сделок нельзя. Оценка торговли ОТС требует дополнительных предположений.
+
+\end{document}
