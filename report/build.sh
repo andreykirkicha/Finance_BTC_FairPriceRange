@@ -14,6 +14,14 @@ command -v lualatex >/dev/null 2>&1 || {
   exit 1
 }
 
+command -v python3 >/dev/null 2>&1 || {
+  echo "Ошибка: python3 не найден" >&2
+  exit 1
+}
+
+echo "Генерация графиков..."
+python3 make_market_charts.py
+
 mkdir -p build
 
 for pass in 1 2; do
